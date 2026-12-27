@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Llave del carro</title>
+<style>
+  body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#10283a;color:#fff;text-align:center}
+  input{width:100%;box-sizing:border-box;padding:14px;font-size:16px;border-radius:8px;border:0}
+  #abrir{width:220px;height:220px;margin:40px auto;display:block;border-radius:50%;border:10px solid #5d7d91;background:#ffc233;color:#10283a;font-size:28px;font-weight:700}
+  #abrir:disabled{opacity:.5}
+  #estado{font-size:20px;min-height:3em}
+  .otro{background:none;border:0;color:#b8d0df;text-decoration:underline;font-size:16px}
+</style>
+</head>
+<body>
+<h1>Llave del carro</h1>
+<input id="clave" type="password" placeholder="Escribe tu clave secreta" autocomplete="off">
+<button id="abrir">Desbloquear</button>
+<p id="estado" role="status">Acércate al carro y toca el botón.</p>
+<button class="otro" id="borrar">Borrar la clave de este celular</button>
+<script>
+const uuid = n => `6e1a000${n}-7b1c-4c3a-9a57-1f2d3c4b5a60`;
+const $ = id => document.getElementById(id);
+const decir = t => $('estado').textContent = t;
+try { $('clave').value = localStorage.getItem('clave') || ''; } catch (e) {}
+
+$('borrar').onclick = () => {
+  try { localStorage.removeItem('clave'); } catch (e) {}
+  $('clave').value = '';
+  decir('Clave borrada.');
+};
+
+$('abrir').onclick = async () => {
+  const clave = $('clave').value;
+  if (!clave) return decir('Primero escribe tu clave.');
+  if (!navigator.bluetooth) return decir('Abre esta página en Chrome, con dirección https.');
+  let equipo;
+  $('abrir').disabled = true;
+  try {
+    equipo = await navigator.bluetooth.requestDevice({filters: [{services: [uuid(1)]}]});
+    decir('Conectando…');
+    const gatt = await equipo.gatt.connect();
+    const servicio = await gatt.getPrimaryService(uuid(1));
+    const reto = await (await servicio.getCharacteristic(uuid(2))).readValue();
+    const llave = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave),
+      {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+    const firma = await crypto.subtle.sign('HMAC', llave, reto);
+    await (await servicio.getCharacteristic(uuid(3))).writeValueWithResponse(firma);
+    try { localStorage.setItem('clave', clave); } catch (e) {}
+    decir('Clave enviada. Si el relé hizo clic, el carro está desbloqueado.');
+  } catch (e) {
+    decir('No se pudo: ' + e.message);
+  } finally {
+    if (equipo) equipo.gatt.disconnect();
+    $('abrir').disabled = false;
+  }
+};
+</script>
+</body>
+</html>
